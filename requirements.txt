@@ -1,0 +1,4 @@
+aiogram==3.34.0
+pydantic-settings==2.16.4
+PyYAML==6.0.4
+tzdata==2025.2

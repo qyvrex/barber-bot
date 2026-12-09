@@ -1,0 +1,28 @@
+# Всё о барбершопе: услуги, мастера, часы работы. Меняется без программиста.
+name: "Лезвие"
+tagline: "барбершоп"
+address: "ул. Примерная, 12 (демо-адрес)"
+phone: "+7 900 000-00-00"
+site: "https://qyvrex.github.io/barber/"
+timezone: "Europe/Moscow"
+
+hours:
+  open: "10:00"
+  close: "21:00"
+  step_minutes: 30          # шаг сетки времени
+  lead_minutes: 30          # минимум за сколько минут до начала можно записаться
+  horizon_days: 14          # на сколько дней вперёд открыта запись
+  days_off: []              # выходные: 0 = пн … 6 = вс
+
+services:
+  - {id: cut, title: "Мужская стрижка", price: 1500, minutes: 60}
+  - {id: fade, title: "Фейд", price: 1800, minutes: 60}
+  - {id: beard, title: "Оформление бороды", price: 900, minutes: 30}
+  - {id: combo, title: "Стрижка + борода", price: 2300, minutes: 90}
+  - {id: shave, title: "Королевское бритьё", price: 1200, minutes: 45}
+  - {id: kids, title: "Детская стрижка", price: 1100, minutes: 45}
+
+masters:
+  - {id: artem, name: "Артём", role: "топ-барбер"}
+  - {id: ilya, name: "Илья", role: "барбер"}
+  - {id: mark, name: "Марк", role: "барбер", services: [cut, fade, beard, combo, kids]}
