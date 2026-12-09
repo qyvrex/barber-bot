@@ -25,6 +25,15 @@ class Settings(BaseSettings):
             raise ValueError("WEBAPP_URL должен начинаться с https:// — иначе Telegram не откроет Mini App")
         return v
 
+    @field_validator("admin_ids")
+    @classmethod
+    def _numeric_ids(cls, v: str) -> str:
+        bad = [x for x in v.replace(" ", "").split(",") if x and not x.isdigit()]
+        if bad:
+            raise ValueError(f"ADMIN_IDS — это числовые Telegram id через запятую, а не {bad[0]}. "
+                             "Узнать свой id можно у @userinfobot")
+        return v
+
     @property
     def admins(self) -> frozenset[int]:
         return frozenset(int(x) for x in self.admin_ids.replace(" ", "").split(",") if x)

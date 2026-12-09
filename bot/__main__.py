@@ -8,10 +8,17 @@ from aiogram.enums import ParseMode
 from aiogram.types import BotCommand
 
 from bot import reminders
-from bot.config import load_settings
+from bot.config import Settings, load_settings
 from bot.handlers import ROUTERS
-from bot.shop import load_shop
+from bot.shop import Shop, load_shop
 from bot.storage import Storage
+
+
+def build_dispatcher(settings: Settings, shop: Shop, db: Storage) -> Dispatcher:
+    # имя "storage" aiogram занимает под FSM, поэтому база записей передаётся как db
+    dp = Dispatcher(settings=settings, shop=shop, db=db)
+    dp.include_routers(*ROUTERS)
+    return dp
 
 
 async def main() -> None:
@@ -22,8 +29,7 @@ async def main() -> None:
     storage = Storage(settings.db_path)
 
     bot = Bot(settings.bot_token.get_secret_value(), default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-    dp = Dispatcher(settings=settings, shop=shop, storage=storage)
-    dp.include_routers(*ROUTERS)
+    dp = build_dispatcher(settings, shop, storage)
 
     await bot.set_my_commands([
         BotCommand(command="start", description="Записаться"),

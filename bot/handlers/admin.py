@@ -58,14 +58,14 @@ def _listing(shop: Shop, bookings: list[Booking], today) -> str:
 
 
 @router.callback_query(F.data.startswith("adm:day:") | (F.data == "adm:week"))
-async def show_bookings(call: CallbackQuery, shop: Shop, storage: Storage, settings: Settings) -> None:
+async def show_bookings(call: CallbackQuery, shop: Shop, db: Storage, settings: Settings) -> None:
     today = shop_now(shop).date()
     if call.data == "adm:week":
         first, last, head = today, today + timedelta(days=6), "🗓 Записи на неделю"
     else:
         first = last = today + timedelta(days=int(call.data.rsplit(":", 1)[1]))
         head = f"📋 {texts.human_day(first, today).capitalize()}"
-    bookings = storage.between(first, last, user_id=scope(call.from_user.id, settings))
+    bookings = db.between(first, last, user_id=scope(call.from_user.id, settings))
     revenue = sum(b.price for b in bookings)
     summary = f"\n\nИтого: {len(bookings)} зап., {revenue} ₽" if bookings else ""
     await call.message.answer(f"<b>{head}</b>\n\n{_listing(shop, bookings, today)}{summary}",
@@ -74,10 +74,10 @@ async def show_bookings(call: CallbackQuery, shop: Shop, storage: Storage, setti
 
 
 @router.callback_query(F.data.startswith("adm:x:"))
-async def cancel_booking(call: CallbackQuery, bot: Bot, shop: Shop, storage: Storage, settings: Settings) -> None:
-    booking = storage.get(int(call.data.rsplit(":", 1)[1]))
+async def cancel_booking(call: CallbackQuery, bot: Bot, shop: Shop, db: Storage, settings: Settings) -> None:
+    booking = db.get(int(call.data.rsplit(":", 1)[1]))
     owner = scope(call.from_user.id, settings)
-    if booking is None or (owner is not None and booking.user_id != owner) or not storage.cancel(booking.id):
+    if booking is None or (owner is not None and booking.user_id != owner) or not db.cancel(booking.id):
         await call.answer("Запись уже отменена", show_alert=True)
         return
     today = shop_now(shop).date()
@@ -92,17 +92,17 @@ async def cancel_booking(call: CallbackQuery, bot: Bot, shop: Shop, storage: Sto
 
 
 @router.callback_query(F.data == "adm:stats")
-async def stats(call: CallbackQuery, shop: Shop, storage: Storage) -> None:
+async def stats(call: CallbackQuery, shop: Shop, db: Storage) -> None:
     today = shop_now(shop).date()
-    week = storage.between(today, today + timedelta(days=6))
-    past = storage.between(today - timedelta(days=30), today - timedelta(days=1))
+    week = db.between(today, today + timedelta(days=6))
+    past = db.between(today - timedelta(days=30), today - timedelta(days=1))
     by_master = {m.name: sum(1 for b in week if b.master_id == m.id) for m in shop.masters}
     load = "\n".join(f"• {escape(name)}: {count}" for name, count in by_master.items())
     await call.message.answer(
         "<b>📊 Статистика</b>\n\n"
         f"Записей на 7 дней вперёд: <b>{len(week)}</b> на {sum(b.price for b in week)} ₽\n"
         f"За последние 30 дней: <b>{len(past)}</b> на {sum(b.price for b in past)} ₽\n"
-        f"Клиентов в боте: <b>{len(storage.user_ids())}</b>\n\n"
+        f"Клиентов в боте: <b>{len(db.user_ids())}</b>\n\n"
         f"<b>Загрузка мастеров на неделю</b>\n{load}"
     )
     await call.answer()
@@ -117,22 +117,22 @@ async def ask_broadcast(call: CallbackQuery, state: FSMContext) -> None:
 
 
 @router.message(Broadcast.text, F.text)
-async def preview_broadcast(message: Message, state: FSMContext, storage: Storage, settings: Settings) -> None:
+async def preview_broadcast(message: Message, state: FSMContext, db: Storage, settings: Settings) -> None:
     await state.update_data(html=message.html_text)
-    count = len(storage.user_ids()) if is_admin(message.from_user.id, settings) else 1
+    count = len(db.user_ids()) if is_admin(message.from_user.id, settings) else 1
     await message.answer(f"<b>Так будет выглядеть рассылка</b> (получателей: {count}):\n\n{message.html_text}",
                          reply_markup=confirm_broadcast())
 
 
 @router.callback_query(F.data == "adm:send")
-async def send_broadcast(call: CallbackQuery, bot: Bot, state: FSMContext, storage: Storage,
+async def send_broadcast(call: CallbackQuery, bot: Bot, state: FSMContext, db: Storage,
                          settings: Settings) -> None:
     html = (await state.get_data()).get("html")
     await state.clear()
     if not html:
         await call.answer("Текст не найден, начните заново", show_alert=True)
         return
-    recipients = storage.user_ids() if is_admin(call.from_user.id, settings) else [call.from_user.id]
+    recipients = db.user_ids() if is_admin(call.from_user.id, settings) else [call.from_user.id]
     await call.answer("Отправляю…")
     sent = 0
     for user_id in recipients:

@@ -29,71 +29,71 @@ async def notify_admins(bot: Bot, settings: Settings, text: str, *, demo_user: i
 
 
 @router.message(CommandStart())
-async def start(message: Message, shop: Shop, storage: Storage, settings: Settings) -> None:
+async def start(message: Message, shop: Shop, db: Storage, settings: Settings) -> None:
     user = message.from_user
-    storage.save_user(user.id, user.full_name, user.username)
+    db.save_user(user.id, user.full_name, user.username)
     await message.answer(texts.greeting(shop, user.first_name),
-                         reply_markup=menu_for(user, shop, storage, settings))
+                         reply_markup=menu_for(user, shop, db, settings))
 
 
 @router.message(F.web_app_data)
-async def booked(message: Message, bot: Bot, shop: Shop, storage: Storage, settings: Settings) -> None:
+async def booked(message: Message, bot: Bot, shop: Shop, db: Storage, settings: Settings) -> None:
     user, now = message.from_user, shop_now(shop)
     try:
         choice = parse_choice(message.web_app_data.data)
-        duration = check_free(shop, storage, choice, now)
+        duration = check_free(shop, db, choice, now)
     except BadChoice as e:
-        await message.answer(f"⚠️ {e}", reply_markup=menu_for(user, shop, storage, settings))
+        await message.answer(f"⚠️ {e}", reply_markup=menu_for(user, shop, db, settings))
         return
 
     service = shop.service(choice.service_id)
     start = datetime.combine(choice.day, time(0), tzinfo=shop.tz) + timedelta(minutes=choice.start_min)
     left = start - now
-    booking = storage.add(NewBooking(
+    booking = db.add(NewBooking(
         user_id=user.id, client_name=choice.name, username=user.username, phone=choice.phone,
         service_id=choice.service_id, master_id=choice.master_id, day=choice.day,
         start_min=choice.start_min, duration=duration, price=service.price,
         # не напоминаем о том, что человек только что сам выбрал
         reminded_day=left <= timedelta(hours=24), reminded_soon=left <= timedelta(hours=2),
     ))
-    storage.save_user(user.id, user.full_name, user.username)
+    db.save_user(user.id, user.full_name, user.username)
     await message.answer(texts.confirmed(shop, booking, now.date()),
-                         reply_markup=menu_for(user, shop, storage, settings))
+                         reply_markup=menu_for(user, shop, db, settings))
     await notify_admins(bot, settings, texts.admin_new(shop, booking, now.date()), demo_user=user.id)
 
 
 @router.message(F.text == MY)
-async def my_bookings(message: Message, shop: Shop, storage: Storage, settings: Settings) -> None:
+async def my_bookings(message: Message, shop: Shop, db: Storage, settings: Settings) -> None:
     user, now = message.from_user, shop_now(shop)
     today = now.date()
-    upcoming = [b for b in storage.between(today, today + timedelta(days=60), user_id=user.id)
+    upcoming = [b for b in db.between(today, today + timedelta(days=60), user_id=user.id)
                 if b.day > today or b.start_min >= now.hour * 60 + now.minute]
     if not upcoming:
         await message.answer("Записей пока нет. Нажмите <b>«📅 Записаться»</b> внизу 👇",
-                             reply_markup=menu_for(user, shop, storage, settings))
+                             reply_markup=menu_for(user, shop, db, settings))
         return
     body = "\n\n".join(f"<b>#{b.id}</b>\n{texts.booking_card(shop, b, today)}" for b in upcoming)
     await message.answer(f"<b>🗓 Ваши записи</b>\n\n{body}", reply_markup=cancel_buttons(upcoming, "my"))
 
 
 @router.callback_query(F.data.startswith("my:"))
-async def cancel_mine(call: CallbackQuery, bot: Bot, shop: Shop, storage: Storage, settings: Settings) -> None:
-    booking = storage.get(int(call.data.split(":")[1]))
-    if booking is None or booking.user_id != call.from_user.id or not storage.cancel(booking.id):
+async def cancel_mine(call: CallbackQuery, bot: Bot, shop: Shop, db: Storage, settings: Settings) -> None:
+    booking = db.get(int(call.data.split(":")[1]))
+    if booking is None or booking.user_id != call.from_user.id or not db.cancel(booking.id):
         await call.answer("Эта запись уже отменена", show_alert=True)
         return
     today = shop_now(shop).date()
     await call.answer("Запись отменена")
     await call.message.answer(f"Запись #{booking.id} отменена. Будем ждать в другой раз!\n\n"
                               f"{texts.booking_card(shop, booking, today)}",
-                              reply_markup=menu_for(call.from_user, shop, storage, settings))
+                              reply_markup=menu_for(call.from_user, shop, db, settings))
     await notify_admins(bot, settings, f"🚫 <b>Клиент отменил запись #{booking.id}</b>\n\n"
                         f"{texts.admin_line(shop, booking)}\n{texts.when(booking, today)}",
                         demo_user=call.from_user.id)
 
 
 @router.message(F.text == ABOUT)
-async def about(message: Message, shop: Shop, storage: Storage, settings: Settings) -> None:
+async def about(message: Message, shop: Shop, db: Storage, settings: Settings) -> None:
     markup = None
     if shop.site:
         markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🌐 Сайт", url=shop.site)]])
@@ -101,6 +101,6 @@ async def about(message: Message, shop: Shop, storage: Storage, settings: Settin
 
 
 @router.message()
-async def fallback(message: Message, shop: Shop, storage: Storage, settings: Settings) -> None:
+async def fallback(message: Message, shop: Shop, db: Storage, settings: Settings) -> None:
     await message.answer("Чтобы записаться, нажмите <b>«📅 Записаться»</b> внизу 👇",
-                         reply_markup=menu_for(message.from_user, shop, storage, settings))
+                         reply_markup=menu_for(message.from_user, shop, db, settings))
