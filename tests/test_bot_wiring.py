@@ -94,3 +94,34 @@ async def test_my_bookings_and_admin_panel_open_in_demo(env):
     sent = texts_to(session, USER.id)
     assert "Записей пока нет" in sent[0]
     assert "Админка (демо)" in sent[1]
+
+
+async def test_start_link_from_site_attaches_booking_to_telegram(env):
+    from bot.storage import SITE_USER, NewBooking
+    bot, dp, db, session = env
+    day = (datetime.now(SHOP.tz) + timedelta(days=2)).date()
+    db.add(NewBooking(user_id=SITE_USER, client_name="Иван", username=None, phone="+375291234567",
+                      service_id="cut", master_id="ilya", day=day, start_min=720, duration=60, price=1500,
+                      source="site", claim_token="abc123"))
+    await dp.feed_update(bot, update(text="/start wabc123"))
+    assert "привязана" in texts_to(session, USER.id)[0]
+    assert [b.user_id for b in db.between(day, day)] == [USER.id]
+
+
+def test_old_database_gets_new_columns(tmp_path):
+    import sqlite3
+    path = tmp_path / "old.db"
+    con = sqlite3.connect(path)  # база в том виде, в каком она лежит на сервере сейчас
+    con.executescript("CREATE TABLE bookings (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, "
+                      "client_name TEXT NOT NULL, username TEXT, phone TEXT, service_id TEXT NOT NULL, "
+                      "master_id TEXT NOT NULL, day TEXT NOT NULL, start_min INTEGER NOT NULL, "
+                      "duration INTEGER NOT NULL, price INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'active', "
+                      "reminded_day INTEGER NOT NULL DEFAULT 0, reminded_soon INTEGER NOT NULL DEFAULT 0, "
+                      "created_at TEXT NOT NULL);"
+                      "INSERT INTO bookings(user_id, client_name, service_id, master_id, day, start_min, duration, "
+                      "price, created_at) VALUES (5, 'Старый', 'cut', 'ilya', '2026-12-20', 600, 60, 1500, 'x');")
+    con.close()
+    db = Storage(path)
+    old = db.get(1)
+    assert old.source == "bot" and old.has_telegram
+    db.close()

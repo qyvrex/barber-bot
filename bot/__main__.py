@@ -7,7 +7,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.types import BotCommand
 
-from bot import reminders
+from bot import api, reminders
 from bot.config import Settings, load_settings
 from bot.handlers import ROUTERS
 from bot.shop import Shop, load_shop
@@ -37,10 +37,17 @@ async def main() -> None:
     ])
     await bot.delete_webhook(drop_pending_updates=True)
     task = asyncio.create_task(reminders.run(bot, shop, storage))
+    runner = None
+    if settings.api_port:
+        me = await bot.get_me()
+        app = api.build_app(shop, storage, settings, bot, me.username or "")
+        runner = await api.start(app, settings.api_host, settings.api_port)
     try:
         await dp.start_polling(bot)
     finally:
         task.cancel()
+        if runner is not None:
+            await runner.cleanup()
         storage.close()
 
 

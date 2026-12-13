@@ -32,12 +32,40 @@ if [ ! -f .env ]; then
   exit 1
 fi
 
+# Запись с сайта: API бота слушает 127.0.0.1:$API_PORT, наружу по HTTPS его отдаёт Caddy
+grep -q '^API_PORT=' .env || echo 'API_PORT=8080' >> .env
+API_PORT="$(grep '^API_PORT=' .env | tail -1 | cut -d= -f2)"
+PUBLIC_IP="$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i <= NF; i++) if ($i == "src") print $(i + 1)}')"
+API_DOMAIN="${API_DOMAIN:-${PUBLIC_IP//./-}.sslip.io}"
+
 docker build -q -t "$NAME" .
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 # --network host: боту нужен только исходящий доступ к api.telegram.org,
 # так Docker не трогает сеть и не мешает VPN на этом же сервере.
 docker run -d --name "$NAME" --restart unless-stopped --network host \
   --env-file .env -v "$APP_DIR/data:/app/data" "$NAME" >/dev/null
+if [ "$API_PORT" != "0" ]; then
+  # Тоже host network: Caddy занимает только порты 80 и 8443, порт 443 и сеть VPN не трогает
+  mkdir -p caddy-data
+  docker rm -f barber-caddy >/dev/null 2>&1 || true
+  docker run -d --name barber-caddy --restart unless-stopped --network host \
+    -e API_DOMAIN="$API_DOMAIN" -e API_PORT="$API_PORT" \
+    -v "$APP_DIR/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$APP_DIR/caddy-data:/data" \
+    caddy:2-alpine >/dev/null
+fi
+
 sleep 3
-docker ps --filter "name=$NAME" --format "Контейнер {{.Names}}: {{.Status}}"
+docker ps --filter "name=$NAME" --filter "name=barber-caddy" --format "Контейнер {{.Names}}: {{.Status}}"
+if [ "$API_PORT" != "0" ]; then
+  echo "Проверяю API записи с сайта (первый выпуск сертификата занимает до минуты)..."
+  for _ in $(seq 1 20); do
+    if curl -fsS "https://$API_DOMAIN:8443/api/health" >/dev/null 2>&1; then
+      echo "API работает: https://$API_DOMAIN:8443/api/health"
+      break
+    fi
+    sleep 3
+  done || true
+  curl -fsS "https://$API_DOMAIN:8443/api/health" >/dev/null 2>&1 \
+    || echo "API пока не отвечает по HTTPS. Логи: docker logs barber-caddy"
+fi
 echo "Логи: docker logs -f $NAME"

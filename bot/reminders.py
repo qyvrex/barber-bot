@@ -20,6 +20,8 @@ def due(shop: Shop, bookings: list[Booking], now: datetime) -> list[tuple[Bookin
     """Какие напоминания пора отправить: (запись, это «скоро»?)."""
     out = []
     for b in bookings:
+        if not b.has_telegram:
+            continue  # запись с сайта: напомнить некуда, пока клиент не привязал Telegram
         start = datetime.combine(b.day, time(0), tzinfo=shop.tz) + timedelta(minutes=b.start_min)
         left = start - now
         if left <= timedelta(0):

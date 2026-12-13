@@ -70,7 +70,8 @@ def admin_new(shop: Shop, b: Booking, today: date) -> str:
         f"@{escape(b.username)}" if b.username else "",
         escape(b.phone) if b.phone else "",
     ] if x)
-    return f"🆕 <b>Новая запись #{b.id}</b>\n\n{booking_card(shop, b, today)}\n👤 {contact}"
+    origin = " · 🌐 с сайта" if b.from_site else ""
+    return f"🆕 <b>Новая запись #{b.id}</b>{origin}\n\n{booking_card(shop, b, today)}\n👤 {contact}"
 
 
 def admin_line(shop: Shop, b: Booking) -> str:

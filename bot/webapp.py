@@ -7,11 +7,11 @@ import base64
 import json
 import re
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 
 from bot.shop import Shop, hhmm_to_min
 from bot.slots import earliest_for, free_starts, open_days
-from bot.storage import Storage
+from bot.storage import Booking, NewBooking, Storage
 
 PHONE_RE = re.compile(r"^\+?[\d\s\-()]{7,20}$")
 
@@ -86,3 +86,20 @@ def check_free(shop: Shop, storage: Storage, choice: Choice, now: datetime) -> i
     if choice.start_min not in starts:
         raise BadChoice("Это время только что заняли 😔 Выберите другое — свободные окна уже обновлены.")
     return service.minutes
+
+
+def create_booking(shop: Shop, storage: Storage, choice: Choice, now: datetime, *, user_id: int,
+                   username: str | None, source: str = "bot", claim_token: str | None = None) -> Booking:
+    """Проверяет время и сохраняет запись. Между проверкой и записью нет await — двойной брони не будет."""
+    duration = check_free(shop, storage, choice, now)
+    service = shop.service(choice.service_id)
+    start = datetime.combine(choice.day, time(0), tzinfo=shop.tz) + timedelta(minutes=choice.start_min)
+    left = start - now
+    return storage.add(NewBooking(
+        user_id=user_id, client_name=choice.name, username=username, phone=choice.phone,
+        service_id=choice.service_id, master_id=choice.master_id, day=choice.day,
+        start_min=choice.start_min, duration=duration, price=service.price,
+        # не напоминаем о том, что человек только что сам выбрал
+        reminded_day=left <= timedelta(hours=24), reminded_soon=left <= timedelta(hours=2),
+        source=source, claim_token=claim_token,
+    ))

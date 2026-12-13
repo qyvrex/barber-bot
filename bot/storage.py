@@ -33,6 +33,12 @@ CREATE TABLE IF NOT EXISTS bookings (
 CREATE INDEX IF NOT EXISTS idx_bookings_day ON bookings(day, status);
 CREATE INDEX IF NOT EXISTS idx_bookings_user ON bookings(user_id, status);
 """
+# Колонки, добавленные позже: в старой базе на сервере их создаёт _migrate.
+LATER_COLUMNS = {
+    "source": "TEXT NOT NULL DEFAULT 'bot'",   # bot — из Telegram, site — с сайта
+    "claim_token": "TEXT",                     # ссылка «напоминать в Telegram» для записи с сайта
+}
+SITE_USER = 0  # user_id записи с сайта, пока клиент не привязал её к Telegram
 
 
 @dataclass(frozen=True)
@@ -51,6 +57,15 @@ class Booking:
     status: str
     reminded_day: bool
     reminded_soon: bool
+    source: str = "bot"
+
+    @property
+    def from_site(self) -> bool:
+        return self.source == "site"
+
+    @property
+    def has_telegram(self) -> bool:
+        return self.user_id != SITE_USER
 
     @property
     def interval(self) -> Interval:
@@ -71,6 +86,8 @@ class NewBooking:
     price: int
     reminded_day: bool = False
     reminded_soon: bool = False
+    source: str = "bot"
+    claim_token: str | None = None
 
 
 def _row(r: sqlite3.Row) -> Booking:
@@ -80,6 +97,7 @@ def _row(r: sqlite3.Row) -> Booking:
         day=date.fromisoformat(r["day"]), start_min=r["start_min"], duration=r["duration"],
         price=r["price"], status=r["status"],
         reminded_day=bool(r["reminded_day"]), reminded_soon=bool(r["reminded_soon"]),
+        source=r["source"],
     )
 
 
@@ -90,6 +108,15 @@ class Storage:
         self._db = sqlite3.connect(str(path))
         self._db.row_factory = sqlite3.Row
         self._db.executescript(SCHEMA)
+        self._migrate()
+
+    def _migrate(self) -> None:
+        have = {r["name"] for r in self._db.execute("PRAGMA table_info(bookings)")}
+        for name, ddl in LATER_COLUMNS.items():
+            if name not in have:
+                self._db.execute(f"ALTER TABLE bookings ADD COLUMN {name} {ddl}")
+        self._db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_claim ON bookings(claim_token)")
+        self._db.commit()
 
     def close(self) -> None:
         self._db.close()
@@ -110,11 +137,11 @@ class Storage:
     def add(self, b: NewBooking) -> Booking:
         cur = self._db.execute(
             "INSERT INTO bookings(user_id, client_name, username, phone, service_id, master_id, day, "
-            "start_min, duration, price, reminded_day, reminded_soon, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "start_min, duration, price, reminded_day, reminded_soon, source, claim_token, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (b.user_id, b.client_name, b.username, b.phone, b.service_id, b.master_id,
              b.day.isoformat(), b.start_min, b.duration, b.price, int(b.reminded_day),
-             int(b.reminded_soon), datetime.now().isoformat(timespec="seconds")),
+             int(b.reminded_soon), b.source, b.claim_token, datetime.now().isoformat(timespec="seconds")),
         )
         self._db.commit()
         booking = self.get(cur.lastrowid)
@@ -124,6 +151,21 @@ class Storage:
     def get(self, booking_id: int) -> Booking | None:
         r = self._db.execute("SELECT * FROM bookings WHERE id = ?", (booking_id,)).fetchone()
         return _row(r) if r else None
+
+    def claim(self, token: str, user_id: int, username: str | None) -> Booking | None:
+        """Привязывает запись с сайта к Telegram-аккаунту. Токен одноразовый."""
+        row = self._db.execute(
+            "SELECT id FROM bookings WHERE claim_token = ? AND user_id = ? AND status = 'active'",
+            (token, SITE_USER),
+        ).fetchone()
+        if row is None:
+            return None
+        self._db.execute(
+            "UPDATE bookings SET user_id = ?, username = ?, claim_token = NULL WHERE id = ?",
+            (user_id, username, row["id"]),
+        )
+        self._db.commit()
+        return self.get(row["id"])
 
     def cancel(self, booking_id: int) -> bool:
         cur = self._db.execute(

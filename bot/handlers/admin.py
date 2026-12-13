@@ -83,6 +83,8 @@ async def cancel_booking(call: CallbackQuery, bot: Bot, shop: Shop, db: Storage,
     today = shop_now(shop).date()
     await call.answer(f"Запись #{booking.id} отменена")
     await call.message.answer(f"🚫 Отменена #{booking.id}\n{texts.admin_line(shop, booking)}")
+    if not booking.has_telegram:
+        return  # запись с сайта без Telegram: клиенту звонят по телефону
     try:
         await bot.send_message(booking.user_id, "😔 <b>Ваша запись отменена барбершопом</b>\n\n"
                                f"{texts.booking_card(shop, booking, today)}\n\n"

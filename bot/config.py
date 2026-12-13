@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     db_path: Path = Path("data/bot.db")
     shop_path: Path = Path("shop.yaml")
     log_level: str = "INFO"
+    # API для записи с сайта. 0 — выключено. Слушает только локально, наружу его отдаёт Caddy с HTTPS.
+    api_port: int = 0
+    api_host: str = "127.0.0.1"
+    site_origins: str = "https://qyvrex.github.io"  # с каких сайтов можно записываться, через запятую
 
     @field_validator("webapp_url")
     @classmethod
@@ -33,6 +37,10 @@ class Settings(BaseSettings):
             raise ValueError(f"ADMIN_IDS — это числовые Telegram id через запятую, а не {bad[0]}. "
                              "Узнать свой id можно у @userinfobot")
         return v
+
+    @property
+    def origins(self) -> frozenset[str]:
+        return frozenset(x.strip().rstrip("/") for x in self.site_origins.split(",") if x.strip())
 
     @property
     def admins(self) -> frozenset[int]:

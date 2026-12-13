@@ -1,9 +1,9 @@
 """Клиентская часть: приветствие, запись через Mini App, мои записи, отмена."""
 import logging
-from datetime import datetime, time, timedelta
+from datetime import timedelta
 
 from aiogram import Bot, F, Router
-from aiogram.filters import CommandStart
+from aiogram.filters import CommandObject, CommandStart
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from bot import texts
@@ -11,8 +11,8 @@ from bot.common import is_admin, menu_for, shop_now
 from bot.config import Settings
 from bot.keyboards import ABOUT, MY, cancel_buttons
 from bot.shop import Shop
-from bot.storage import NewBooking, Storage
-from bot.webapp import BadChoice, check_free, parse_choice
+from bot.storage import Storage
+from bot.webapp import BadChoice, create_booking, parse_choice
 
 router = Router(name="client")
 log = logging.getLogger(__name__)
@@ -28,6 +28,24 @@ async def notify_admins(bot: Bot, settings: Settings, text: str, *, demo_user: i
         await bot.send_message(demo_user, "👀 <i>Демо: так эту запись увидит администратор</i>\n\n" + text)
 
 
+@router.message(CommandStart(deep_link=True))
+async def start_from_site(message: Message, command: CommandObject, shop: Shop, db: Storage,
+                          settings: Settings) -> None:
+    """Клиент записался на сайте и нажал «Напоминать в Telegram»: /start w<токен>."""
+    user = message.from_user
+    db.save_user(user.id, user.full_name, user.username)
+    token = (command.args or "")[1:] if (command.args or "").startswith("w") else ""
+    booking = db.claim(token, user.id, user.username) if token else None
+    menu = menu_for(user, shop, db, settings)
+    if booking is None:
+        await message.answer(texts.greeting(shop, user.first_name), reply_markup=menu)
+        return
+    await message.answer("🔔 <b>Запись с сайта привязана</b>\n\n"
+                         f"{texts.booking_card(shop, booking, shop_now(shop).date())}\n\n"
+                         "Напомню за день и за 2 часа до визита. Отменить можно в «🗓 Мои записи».",
+                         reply_markup=menu)
+
+
 @router.message(CommandStart())
 async def start(message: Message, shop: Shop, db: Storage, settings: Settings) -> None:
     user = message.from_user
@@ -40,22 +58,11 @@ async def start(message: Message, shop: Shop, db: Storage, settings: Settings) -
 async def booked(message: Message, bot: Bot, shop: Shop, db: Storage, settings: Settings) -> None:
     user, now = message.from_user, shop_now(shop)
     try:
-        choice = parse_choice(message.web_app_data.data)
-        duration = check_free(shop, db, choice, now)
+        booking = create_booking(shop, db, parse_choice(message.web_app_data.data), now,
+                                 user_id=user.id, username=user.username)
     except BadChoice as e:
         await message.answer(f"⚠️ {e}", reply_markup=menu_for(user, shop, db, settings))
         return
-
-    service = shop.service(choice.service_id)
-    start = datetime.combine(choice.day, time(0), tzinfo=shop.tz) + timedelta(minutes=choice.start_min)
-    left = start - now
-    booking = db.add(NewBooking(
-        user_id=user.id, client_name=choice.name, username=user.username, phone=choice.phone,
-        service_id=choice.service_id, master_id=choice.master_id, day=choice.day,
-        start_min=choice.start_min, duration=duration, price=service.price,
-        # не напоминаем о том, что человек только что сам выбрал
-        reminded_day=left <= timedelta(hours=24), reminded_soon=left <= timedelta(hours=2),
-    ))
     db.save_user(user.id, user.full_name, user.username)
     await message.answer(texts.confirmed(shop, booking, now.date()),
                          reply_markup=menu_for(user, shop, db, settings))
