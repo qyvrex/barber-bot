@@ -51,11 +51,19 @@ docker run -d --name "$NAME" --restart unless-stopped --network host \
 if [ "$API_PORT" != "0" ]; then
   # Тоже host network: Caddy занимает только порты 80 и 8443, порт 443 и сеть VPN не трогает
   mkdir -p caddy-data
-  docker rm -f barber-caddy >/dev/null 2>&1 || true
-  docker run -d --name barber-caddy --restart unless-stopped --network host \
-    -e API_DOMAIN="$API_DOMAIN" -e API_PORT="$API_PORT" \
-    -v "$APP_DIR/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$APP_DIR/caddy-data:/data" \
-    caddy:2-alpine >/dev/null
+  CADDY_ENV=(-e API_DOMAIN="$API_DOMAIN" -e API_PORT="$API_PORT" -e PORTFOLIO_API_PORT="${PORTFOLIO_API_PORT:-8081}")
+  # Сначала проверяем конфиг: с ошибкой в Caddyfile старый Caddy остаётся работать, запись с сайта не ломается
+  if docker run --rm "${CADDY_ENV[@]}" -v "$APP_DIR/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+      caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; then
+    docker rm -f barber-caddy >/dev/null 2>&1 || true
+    docker run -d --name barber-caddy --restart unless-stopped --network host "${CADDY_ENV[@]}" \
+      -v "$APP_DIR/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$APP_DIR/caddy-data:/data" \
+      caddy:2-alpine >/dev/null
+  else
+    echo "Caddyfile с ошибкой, Caddy не перезапущен. Подробности:"
+    docker run --rm "${CADDY_ENV[@]}" -v "$APP_DIR/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+      caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile || true
+  fi
 fi
 
 sleep 3

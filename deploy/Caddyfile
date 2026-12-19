@@ -14,5 +14,12 @@
 			disable_tlsalpn_challenge
 		}
 	}
-	reverse_proxy 127.0.0.1:{$API_PORT}
+	# форма заказа на сайте-портфолио: API бота @port_qq_bot (репозиторий case_portfolio)
+	handle_path /portfolio/* {
+		reverse_proxy 127.0.0.1:{$PORTFOLIO_API_PORT:8081}
+	}
+	# всё остальное: запись в барбершоп
+	handle {
+		reverse_proxy 127.0.0.1:{$API_PORT}
+	}
 }
