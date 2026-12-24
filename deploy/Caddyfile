@@ -7,13 +7,17 @@
 	admin off
 }
 
-{$API_DOMAIN}:8443 {
-	# проверка через порт 443 попала бы в VPN, поэтому домен подтверждаем только через порт 80
+# проверка через порт 443 попала бы в VPN, поэтому домен подтверждаем только через порт 80
+(cert_via_port_80) {
 	tls {
 		issuer acme {
 			disable_tlsalpn_challenge
 		}
 	}
+}
+
+{$API_DOMAIN}:8443 {
+	import cert_via_port_80
 	# форма заказа на сайте-портфолио: API бота @port_qq_bot (репозиторий case_portfolio)
 	handle_path /portfolio/* {
 		reverse_proxy 127.0.0.1:{$PORTFOLIO_API_PORT:8081}
@@ -22,4 +26,11 @@
 	handle {
 		reverse_proxy 127.0.0.1:{$API_PORT}
 	}
+}
+
+# демо-сайт жилого комплекса (репозиторий zhk-site)
+zhk.{$API_DOMAIN}:8443 {
+	import cert_via_port_80
+	encode gzip
+	reverse_proxy 127.0.0.1:{$ZHK_PORT:8090}
 }
